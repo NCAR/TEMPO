@@ -3,7 +3,7 @@ module module_mp_tempo_driver
   !! also allocates and fills diagnostic arrays
   use module_mp_tempo_cfgs, only : ty_tempo_cfgs, ty_tempo_table_cfgs
   use module_mp_tempo_params, only : wp, sp, dp
-  use module_mp_tempo_main, only : tempo_main, ty_tempo_main_diags
+  use module_mp_tempo_main, only : tempo_main, ty_tempo_main_diags, tempo_diagnose_refl_1d
   use module_mp_tempo_utils, only : compute_efrw, compute_efsw, compute_drop_evap, qi_aut_qs
   use module_mp_tempo_ml, only : ty_tempo_ml_data, nc_ml_nodes, nc_ml_input, nc_ml_output, &
     nc_ml_trans_mean, nc_ml_trans_var, nc_ml_w00, nc_ml_w01, nc_ml_b00, nc_ml_b01, save_or_read_ml_data
@@ -11,7 +11,7 @@ module module_mp_tempo_driver
   implicit none
   private
 
-  public :: tempo_init, tempo_run, ty_tempo_driver_diags, tempo_aerosol_surface_emissions
+  public :: tempo_init, tempo_run, ty_tempo_driver_diags, tempo_aerosol_surface_emissions, tempo_diagnose_refl
   
   type(ty_tempo_table_cfgs) :: tempo_table_cfgs
 
@@ -821,5 +821,80 @@ module module_mp_tempo_driver
     ! save neural network
     call save_or_read_ml_data(ml_data_in=tempo_ml_data)
   end subroutine init_ml_data
+
+
+  subroutine tempo_diagnose_refl(tempo_cfgs, p, qv, qc, qr, nr, qs, qg, refl, &
+      t, th, pii, ng, qb, is_first_step, &
+      ims, ime, jms, jme, kms, kme, &
+      its, ite, jts, jte, kts, kte, errflg, errmsg)
+    !! 10-cm reflectivity \([dBZ]\) diagnosed from the current hydrometeor state.
+    !! Hydrometeor fields are not modified. Array conventions follow tempo_run:
+    !! arrays are dimensioned with memory bounds and only the tile is computed;
+    !! refl outside the tile is left unchanged.
+    type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
+    integer, intent(in) :: ims, ime, jms, jme, kms, kme !! memory locations
+    integer, intent(in) :: its, ite, jts, jte, kts, kte !! tile locations
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in) :: p !! pressure \([Pa]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in) :: qv, qc, qr, nr, qs, qg
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(inout) :: refl !! 10-cm reflectivity \([dBZ]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: t !! temperature \([K]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: th !! theta \([K]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: pii !! exner function
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: ng, qb !! hail-aware graupel number and volume
+    logical, intent(in), optional :: is_first_step !! apply first-step graupel number/volume initialization as tempo_main
+    integer, intent(out), optional :: errflg
+    character(len=*), intent(out), optional :: errmsg
+
+    real(wp), dimension(kts:kte) :: t1d, p1d, qv1d, qc1d, qr1d, nr1d, qs1d, qg1d, ng1d, qb1d, dbz
+    integer :: i, j, k
+    logical :: hail_aware, use_temperature
+
+    if (present(errflg)) errflg = 0
+    if (present(errmsg)) errmsg = ''
+
+    if (present(t)) then
+      use_temperature = .true.
+    elseif (present(th) .and. present(pii)) then
+      use_temperature = .false.
+    else
+      if (present(errflg)) errflg = 1
+      if (present(errmsg)) errmsg = 'tempo_diagnose_refl() --- requires either t, or th and pii'
+      return
+    endif
+    hail_aware = present(ng) .and. present(qb)
+
+    do j = jts, jte
+      do i = its, ite
+        do k = kts, kte
+          if (use_temperature) then
+            t1d(k) = t(i,k,j)
+          else
+            t1d(k) = th(i,k,j) * pii(i,k,j)
+          endif
+          p1d(k) = p(i,k,j)
+          qv1d(k) = qv(i,k,j)
+          qc1d(k) = qc(i,k,j)
+          qr1d(k) = qr(i,k,j)
+          nr1d(k) = nr(i,k,j)
+          qs1d(k) = qs(i,k,j)
+          qg1d(k) = qg(i,k,j)
+          if (hail_aware) then
+            ng1d(k) = ng(i,k,j)
+            qb1d(k) = qb(i,k,j)
+          endif
+        enddo
+        if (hail_aware) then
+          call tempo_diagnose_refl_1d(tempo_cfgs, qv1d, qc1d, qr1d, qs1d, qg1d, nr1d, t1d, p1d, dbz, &
+            ng_in=ng1d, qb_in=qb1d, is_first_step=is_first_step)
+        else
+          call tempo_diagnose_refl_1d(tempo_cfgs, qv1d, qc1d, qr1d, qs1d, qg1d, nr1d, t1d, p1d, dbz, &
+            is_first_step=is_first_step)
+        endif
+        do k = kts, kte
+          refl(i,k,j) = dbz(k)
+        enddo
+      enddo
+    enddo
+  end subroutine tempo_diagnose_refl
 
 end module module_mp_tempo_driver
