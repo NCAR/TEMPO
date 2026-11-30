@@ -336,18 +336,21 @@ module module_mp_tempo_utils
     !! returns nu_c for cloud water (values from 2-15)
     !!
     !! shape_offset is an optional stochastic (SPP) perturbation added to nu_c before it is
-    !! limited to 2-15; as in Thompson microphysics it is not applied when nu_c is already
-    !! at its maximum because of a low droplet concentration
+    !! limited to 2-15, as in Thompson microphysics; at low droplet concentrations, where the
+    !! unperturbed nu_c is limited to 15, a negative offset can still lower it
     use module_mp_tempo_params, only : nu_c_scale
 
     real(wp), intent(in) :: nc
     integer, intent(in), optional :: shape_offset
     integer :: nu_c
+    real(wp) :: scaled_nc
 
-    if ((nu_c_scale/nc) >= 12.5_wp) then
+    scaled_nc = nu_c_scale/nc
+    if (scaled_nc >= 1.e6_wp) then
+      ! very few droplets; nu_c is 15 for any realistic offset (also avoids overflow in nint)
       nu_c = 15
     else
-      nu_c = nint(nu_c_scale/nc) + 2
+      nu_c = nint(scaled_nc) + 2
       if (present(shape_offset)) nu_c = nu_c + shape_offset
       nu_c = max(2, min(15, nu_c))
     endif

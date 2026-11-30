@@ -93,18 +93,28 @@ module module_mp_tempo_cfgs
   end function resolve_nc_value
 
 
-  subroutine set_spp_options(this, spp_mp, spp_amplitude, spp_stddev_cutoff)
+  subroutine set_spp_options(this, spp_mp, spp_amplitude, spp_stddev_cutoff, errflg, errmsg)
     !! sets the SPP options from the bitmask used by host models (as in Thompson microphysics):
     !! 1 = graupel intercept, 2 = cloud droplet shape parameter, 4 = droplet activation and
     !! ice nucleation; values add, e.g. 3 = 1 + 2 and 7 = all
     !!
     !! spp_amplitude and spp_stddev_cutoff are the host's SPP perturbation magnitude and standard
-    !! deviation cutoff for microphysics; their product bounds the pattern and keeps the
-    !! nucleation perturbation non-negative
+    !! deviation cutoff for microphysics (spp_prt_list and spp_stddev_cutoff for the 'mp' entry in
+    !! UFS). Their product bounds the pattern and is used to keep the nucleation perturbation
+    !! non-negative, so both are required, and must be positive, when option 4 is on. Without
+    !! errflg, an invalid configuration stops the program
+    !!
+    !! example: call tempo_cfgs%set_spp_options(7, spp_amplitude=0.5, spp_stddev_cutoff=3.0)
 
     class(ty_tempo_cfgs), intent(inout) :: this
     integer, intent(in) :: spp_mp
     real(wp), intent(in), optional :: spp_amplitude, spp_stddev_cutoff
+    integer, intent(out), optional :: errflg
+    character(len=*), intent(out), optional :: errmsg
+    character(len=256) :: msg
+
+    if (present(errflg)) errflg = 0
+    if (present(errmsg)) errmsg = ''
 
     this%spp_graupel_intercept_flag = btest(spp_mp, 0)
     this%spp_cloud_shape_flag = btest(spp_mp, 1)
@@ -113,6 +123,19 @@ module module_mp_tempo_cfgs
     this%spp_pattern_max = 0._wp
     if (present(spp_amplitude) .and. present(spp_stddev_cutoff)) then
       this%spp_pattern_max = abs(spp_amplitude * spp_stddev_cutoff)
+    endif
+
+    if (this%spp_nucleation_flag .and. .not. (this%spp_pattern_max > 0._wp)) then
+      msg = 'set_spp_options() --- spp_mp option 4 (nucleation) requires positive ' // &
+        'spp_amplitude and spp_stddev_cutoff'
+      this%spp_nucleation_flag = .false.
+      if (present(errflg)) then
+        errflg = 1
+        if (present(errmsg)) errmsg = trim(msg)
+        return
+      endif
+      write(*,'(A)') trim(msg)
+      error stop 'invalid SPP configuration'
     endif
   end subroutine set_spp_options
 

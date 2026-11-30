@@ -258,7 +258,7 @@ module module_mp_tempo_driver
     real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(inout), optional :: qb !! 3D graupel volume mixing ratio \([m^{-3}\; kg^{-1}]\) (hail-aware)
     real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(inout), optional :: ng !! 3D graupel number mixing ratio \([kg^{-1}]\) (hail-aware)
     integer, dimension(ims:ime, jms:jme), intent(in), optional :: land_input !! land input value to differentiate land from ocean
-    real(wp), dimension(ims:ime, jms:jme), intent(in), optional :: spp_pattern !! stochastic (SPP) pattern, one value per column; used with the tempo_cfgs spp_* options
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: spp_pattern !! stochastic (SPP) pattern from the host (e.g. spp_wts_mp in UFS); used with the tempo_cfgs spp_* options. As in Thompson microphysics, only the lowest model level (kts) is used, so each column is perturbed by one value
   
     ! additional optional arguments
     real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(inout), optional :: qcfrac
@@ -472,9 +472,11 @@ module module_mp_tempo_driver
         ! land input
         if (present(land_input)) land1d = land_input(i,j)
 
-        ! stochastic perturbations for this column (all zero without a pattern or spp options)
+        ! stochastic perturbations for this column (all zero without a pattern or spp options),
+        ! from the pattern at the lowest model level as in Thompson microphysics; host patterns
+        ! are tapered to zero near the model top, so an upper level could silently disable SPP
         spp = ty_tempo_spp()
-        if (present(spp_pattern)) spp = tempo_cfgs%spp_perturbations(spp_pattern(i,j))
+        if (present(spp_pattern)) spp = tempo_cfgs%spp_perturbations(spp_pattern(i,kts,j))
 
         ! main call to the 1d tempo microphysics
         call tempo_main(tempo_cfgs=tempo_cfgs, is_first_step=is_first_step, &

@@ -83,6 +83,14 @@ module test_tempo_utils_suite
     if (allocated(error)) return
     call check(error, get_nuc(50.e6_wp, -5), 15)
     if (allocated(error)) return
+    ! 70 cm-3: unperturbed nu_c is limited to 15 (nint(14.3) + 2 = 16), but a negative
+    ! offset is still applied before the limit, as in Thompson microphysics
+    call check(error, get_nuc(70.e6_wp), 15)
+    if (allocated(error)) return
+    call check(error, get_nuc(70.e6_wp, -2), 14)
+    if (allocated(error)) return
+    call check(error, get_nuc(1._wp, -3), 15)
+    if (allocated(error)) return
   end subroutine GetNuc_ShapeOffset
 
 
@@ -90,10 +98,11 @@ module test_tempo_utils_suite
     !! bit 1 = graupel intercept, bit 2 = cloud shape, bit 4 = nucleation
     type(error_type), allocatable, intent(out) :: error
     type(ty_tempo_cfgs) :: cfgs
-    integer :: spp_mp
+    integer :: spp_mp, errflg
+    character(len=256) :: errmsg
 
     do spp_mp = 0, 7
-      call cfgs%set_spp_options(spp_mp)
+      call cfgs%set_spp_options(spp_mp, spp_amplitude=0.5_wp, spp_stddev_cutoff=3._wp)
       call check(error, cfgs%spp_graupel_intercept_flag .eqv. (mod(spp_mp, 2) == 1))
       if (allocated(error)) return
       call check(error, cfgs%spp_cloud_shape_flag .eqv. (mod(spp_mp/2, 2) == 1))
@@ -103,6 +112,25 @@ module test_tempo_utils_suite
     enddo
     call cfgs%set_spp_options(7, spp_amplitude=0.5_wp, spp_stddev_cutoff=3._wp)
     call check(error, abs(cfgs%spp_pattern_max - 1.5_wp) < 1.e-12_wp)
+    if (allocated(error)) return
+
+    ! options without nucleation do not need the amplitude and cutoff
+    call cfgs%set_spp_options(3, errflg=errflg, errmsg=errmsg)
+    call check(error, errflg, 0)
+    if (allocated(error)) return
+    call check(error, cfgs%spp_graupel_intercept_flag .and. cfgs%spp_cloud_shape_flag)
+    if (allocated(error)) return
+
+    ! nucleation without a positive amplitude and cutoff is an error
+    call cfgs%set_spp_options(4, errflg=errflg, errmsg=errmsg)
+    call check(error, errflg, 1)
+    if (allocated(error)) return
+    call check(error, len_trim(errmsg) > 0)
+    if (allocated(error)) return
+    call check(error, .not. cfgs%spp_nucleation_flag)
+    if (allocated(error)) return
+    call cfgs%set_spp_options(7, spp_amplitude=0.5_wp, spp_stddev_cutoff=0._wp, errflg=errflg)
+    call check(error, errflg, 1)
     if (allocated(error)) return
   end subroutine SetSppOptions_Bitmask
 

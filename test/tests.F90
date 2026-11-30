@@ -828,7 +828,7 @@ module tests
     integer, parameter :: kds = 1, kde = nz, kms = 1, kme = nz, kts = 1, kte = nz
     real(wp), dimension(its:ite, kts:kte, jts:jte) :: qv, t, th, pii, p, w, dz, &
       qc, qr, qi, qs, qg, ni, nr, nc, nwfa, nifa
-    real(wp), dimension(ims:ime, jms:jme) :: spp_pattern
+    real(wp), dimension(ims:ime, kms:kme, jms:jme) :: spp_pattern
     real(wp), dimension(nz) :: klevs_in, qv_in, qc_in, qr_in, qi_in, qs_in, &
       qg_in, ni_in, nr_in, nc_in, nwfa_in, nifa_in, theta_in, ng_in, volg_in, &
       pressure_in, w_in, dz_in
@@ -860,7 +860,11 @@ module tests
     qg(1,:,1) = qg_in
     nwfa(1,:,1) = nwfa_in
     nifa(1,:,1) = nifa_in
-    spp_pattern = pattern
+    ! host-style 3D pattern: the pattern value at the lowest level, tapered to zero above
+    ! (TEMPO uses only the lowest level, so the taper must not change the result)
+    do k = 1, nz
+      spp_pattern(1,k,1) = pattern * max(0._wp, 1._wp - real(k-1, wp)/10._wp)
+    enddo
 
     precip_sum = 0._wp
     do itimestep = 1, int(integration_time/dt)
