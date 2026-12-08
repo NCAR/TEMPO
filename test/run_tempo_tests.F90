@@ -19,12 +19,8 @@ program run_tempo_tests
   ! precip_semi_tolerance of Eulerian at the same time step
   real, parameter :: precip_dt_tolerance = 0.10
   real, parameter :: precip_semi_tolerance = 0.10
-  ! PROPOSED (for review): at least snow_fraction_min of the column snow reaches the
-  ! ground. Snow is checked only up to snow_dt_max: Eulerian sedimentation holds each
-  ! level's fall speed for the whole step, so at dt = 600 s snow reaching the nearly
-  ! empty lowest levels keeps their leading-edge speed (~0.02 m/s) and piles up there
+  ! PROPOSED (for review): at least snow_fraction_min of the column snow reaches the ground
   real, parameter :: snow_fraction_min = 0.3
-  real, parameter :: snow_dt_max = 300.
   real, dimension(size(sedi_tests)) :: graupel_euler, graupel_semi, snow_euler, snow_fraction
   character(len=80) :: label
   integer :: t
@@ -66,11 +62,6 @@ program run_tempo_tests
     call test_snow_sedimentation(dt=sedi_tests(t), precip=snow_euler(t), snow_fraction=snow_fraction(t))
   enddo
   do t = 1, size(sedi_tests)
-    if (sedi_tests(t) > snow_dt_max) then
-      write(*,'(A,I0,A,ES11.4,A)') 'test_snow_sedimentation() --- dt = ', int(sedi_tests(t)), &
-        ' precip / precip(dt = 1) = ', snow_euler(t)/snow_euler(1), '  not checked (dt > snow_dt_max)'
-      cycle
-    endif
     write(label, '(A,I0,A)') 'precip / column snow at start, dt = ', int(sedi_tests(t))
     call check_range('test_snow_sedimentation', trim(label), snow_fraction(t), snow_fraction_min, 1.)
     write(label, '(A,I0,A)') 'precip(dt = ', int(sedi_tests(t)), ') / precip(dt = 1)'

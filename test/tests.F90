@@ -23,10 +23,10 @@ module tests
     real(wp), intent(in) :: value, lower, upper
 
     if (value >= lower .and. value <= upper) then
-      write(*,'(A,A,A,ES12.5,A,ES10.3E3,A,ES10.3E3,A)') trim(test_name)//'() --- ', label, ' = ', value, &
+      write(*,'(A,A,A,ES12.5,A,ES11.3E3,A,ES11.3E3,A)') trim(test_name)//'() --- ', label, ' = ', value, &
         ' in [', lower, ', ', upper, ']  passed'
     else
-      write(*,'(A,A,A,ES12.5,A,ES10.3E3,A,ES10.3E3,A)') trim(test_name)//'() --- *** FAILED *** ', label, &
+      write(*,'(A,A,A,ES12.5,A,ES11.3E3,A,ES11.3E3,A)') trim(test_name)//'() --- *** FAILED *** ', label, &
         ' = ', value, ' outside [', lower, ', ', upper, ']'
       error stop 'test failed'
     endif
@@ -170,11 +170,16 @@ module tests
   subroutine test_snow_sedimentation(dt, precip, snow_fraction)
     !! test snow sedimentation
     !! The input snow starts about 2 km above the ground and would not reach it in
-    !! the 20-minute run, so the profile is moved down snow_level_shift levels
+    !! the run, so the profile is moved down snow_level_shift levels
     !! (microphysics is off, so the warmer temperatures do not melt it).
     !! Checks that the column snow lost equals the snow precipitation (with micro off
     !! the density is constant). Returns the precipitation and the fraction of the
     !! column snow that reached the ground for checks across time steps in run_tempo_tests
+    !!
+    !! The run is 30 minutes rather than 20: Eulerian sedimentation holds each level's
+    !! fall speed for the whole step, so at dt = 600 s snow arriving at the nearly empty
+    !! lowest levels keeps their slow leading-edge speed and reaches the ground about
+    !! one step late (0.02% of the dt = 1 s precipitation after 1200 s, 104% after 1800 s)
     use module_mp_tempo_params, only : wp, sp, dp, roverrv, rdry, min_qv
 
     integer :: itimestep
@@ -194,7 +199,8 @@ module tests
     type(ty_tempo_driver_diags) :: tempo_driver_diags
     type(ty_tempo_cfgs) :: tempo_cfgs
     integer :: io1, io2, io3, io4, k, total_timesteps
-    integer, parameter :: integration_time = 1200
+    ! 30 minutes so that dt = 600 s also brings the snow to the ground (see below)
+    integer, parameter :: integration_time = 1800
     ! PROPOSED (for review): move the snow down 20 levels (lowest snow from ~2.1 km to ~70 m)
     integer, parameter :: snow_level_shift = 20
     ! PROPOSED (for review): |column snow lost - precipitation| / precipitation
