@@ -86,4 +86,44 @@ program run_tempo_tests
       aerosol_aware=.true., forced=.true.)
   enddo
 
+  ! one-moment cloud water: no cloud number passed (constant or ML number)
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.false., tolerance=water_tolerance, &
+      one_moment_cloud=.true.)
+  enddo
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.true., tolerance=water_tolerance, &
+      one_moment_cloud=.true.)
+  enddo
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.false., tolerance=water_tolerance, &
+      one_moment_cloud=.true., forced=.true.)
+  enddo
+
+  ! hail-aware graupel without the graupel/hail split
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.false., tolerance=water_tolerance, &
+      hail_hyperaware=.false.)
+  enddo
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.true., tolerance=water_tolerance, &
+      hail_hyperaware=.false.)
+  enddo
+
+  ! hail-aware off: one-moment graupel; TEMPO is re-initialized for it and restored after
+  call test_tempo_init(hailaware_flag=.false.)
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.false., tolerance=water_tolerance, &
+      hail_aware=.false.)
+  enddo
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.true., tolerance=water_tolerance, &
+      hail_aware=.false.)
+  enddo
+  do t = 1, size(sedi_tests)
+    call test_water_conservation(dt=sedi_tests(t), semi_sedi=.false., tolerance=water_tolerance, &
+      hail_aware=.false., one_moment_cloud=.true., forced=.true.)
+  enddo
+  call test_tempo_init(hailaware_flag=.true.)
+
 end program run_tempo_tests

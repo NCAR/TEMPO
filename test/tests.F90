@@ -12,12 +12,24 @@ module tests
   type(ty_tempo_cfgs) :: tempo_cfgs
   contains
 
-  subroutine test_tempo_init()
+  subroutine test_tempo_init(hailaware_flag)
     !! test tempo initialization procedure
     !! use ml_for_bl_nc_flag = .true. to initialize ml data
     !! which is used for a few tests
     !! test specific flags are then set in each test
-    call tempo_init(ml_for_bl_nc_flag = .true., tempo_cfgs=tempo_cfgs)
+    !!
+    !! hailaware_flag re-initializes TEMPO (force_init_flag) with hail-aware on or off.
+    !! Graupel fall speeds, parameters, and lookup tables depend on it, so tests of the
+    !! non-hail-aware configuration call test_tempo_init(hailaware_flag=.false.) first
+    !! and test_tempo_init(hailaware_flag=.true.) afterwards
+    logical, intent(in), optional :: hailaware_flag
+
+    if (present(hailaware_flag)) then
+      call tempo_init(ml_for_bl_nc_flag = .true., hailaware_flag=hailaware_flag, &
+        force_init_flag=.true., tempo_cfgs=tempo_cfgs)
+    else
+      call tempo_init(ml_for_bl_nc_flag = .true., tempo_cfgs=tempo_cfgs)
+    endif
   end subroutine test_tempo_init
 
 
@@ -559,7 +571,7 @@ module tests
 
 
   subroutine test_water_conservation(dt, semi_sedi, tolerance, micro_off, aerosol_aware, forced, &
-    residual_ratio)
+    one_moment_cloud, hail_aware, hail_hyperaware, residual_ratio)
     !! column water budget with microphysics and precipitation
     !!
     !! each step, total water W = sum(m * (qv+qc+qr+qi+qs+qg)) is computed before and
@@ -599,12 +611,21 @@ module tests
     !!     water and ice keep forming. The forcing is applied outside tempo_run,
     !!     before W is computed, so the budget for the step is unchanged; the injected
     !!     water F (kg m^-2) is reported
-    use module_mp_tempo_params, only : wp, sp, dp, roverrv, rdry, min_qv
+    !!   one_moment_cloud = .true. does not pass cloud number (nc), so TEMPO uses its
+    !!     one-moment cloud water with a constant or ML-predicted number
+    !!   hail_aware = .false. does not pass graupel number and volume (ng, qb) and turns
+    !!     hail-aware and hail-hyperaware off. TEMPO must have been initialized with
+    !!     hail-aware off (test_tempo_init(hailaware_flag=.false.)); the test stops if
+    !!     the initialization does not match
+    !!   hail_hyperaware = .false. keeps hail-aware graupel but turns off the
+    !!     graupel/hail split
+    use module_mp_tempo_params, only : wp, sp, dp, roverrv, rdry, min_qv, dim_nrhg, nrhg
 
     real(wp), intent(in) :: dt
     logical, intent(in) :: semi_sedi
     real(wp), intent(in) :: tolerance
-    logical, intent(in), optional :: micro_off, aerosol_aware, forced
+    logical, intent(in), optional :: micro_off, aerosol_aware, forced, one_moment_cloud, &
+      hail_aware, hail_hyperaware
     real(wp), intent(out), optional :: residual_ratio
     integer :: itimestep
     integer, parameter :: nz = 59
@@ -612,7 +633,9 @@ module tests
     integer, parameter :: jds = 1, jde = 1, jms = 1, jme = 1, jts = 1, jte = 1
     integer, parameter :: kds = 1, kde = nz, kms = 1, kme = nz, kts = 1, kte = nz
     real(wp), dimension(its:ite, kts:kte, jts:jte) :: qv, t, th, pii, p, w, dz, &
-      qc, qr, qi, qs, qg, ni, nr, ng, qb, nc, nwfa, nifa
+      qc, qr, qi, qs, qg, ni, nr
+    ! optional fields: left unallocated when not used, which tempo_run sees as not present
+    real(wp), dimension(:,:,:), allocatable :: nc, ng, qb, nwfa, nifa
     real(wp), dimension(nz) :: klevs_in, qv_in, qc_in, qr_in, qi_in, qs_in, &
       qg_in, ni_in, nr_in, nc_in, nwfa_in, nifa_in, theta_in, ng_in, volg_in, &
       pressure_in, w_in, dz_in
@@ -625,12 +648,12 @@ module tests
     real(dp), parameter :: semi_sedi_sp_tolerance = 5.e-5_dp !! |R/P| allowed for semi_sedi in single precision
     character(len=20) :: dt_string
     character(len=20) :: semi_sedi_string
-    character(len=40) :: case_string
+    character(len=80) :: case_string
     type(ty_tempo_driver_diags) :: tempo_driver_diags
     type(ty_tempo_cfgs) :: tempo_cfgs
     integer :: io1, io2, k, total_timesteps
     integer, parameter :: integration_time = 1200
-    logical :: no_micro, aerosols, add_forcing
+    logical :: no_micro, aerosols, add_forcing, one_moment, hail, hyper
 
     add_forcing = .false.
     if (present(forced)) add_forcing = forced
@@ -638,6 +661,19 @@ module tests
     if (present(micro_off)) no_micro = micro_off
     aerosols = .false.
     if (present(aerosol_aware)) aerosols = aerosol_aware
+    one_moment = .false.
+    if (present(one_moment_cloud)) one_moment = one_moment_cloud
+    hail = .true.
+    if (present(hail_aware)) hail = hail_aware
+    hyper = hail
+    if (present(hail_hyperaware)) hyper = hail_hyperaware .and. hail
+
+    ! the global graupel setup must match the hail-aware setting of this case
+    if (hail .neqv. (dim_nrhg == nrhg)) then
+      write(*,'(A,L1,A,I0)') 'test_water_conservation() --- hail_aware = ', hail, &
+        ' but TEMPO was initialized with dim_nrhg = ', dim_nrhg
+      error stop 'call test_tempo_init(hailaware_flag=...) to match hail_aware'
+    endif
 
     write(dt_string, '(I7)') int(dt)
     if (semi_sedi) then
@@ -649,6 +685,9 @@ module tests
     if (no_micro) case_string = trim(case_string)//'_micro_off'
     if (aerosols) case_string = trim(case_string)//'_aerosol_aware'
     if (add_forcing) case_string = trim(case_string)//'_forced'
+    if (one_moment) case_string = trim(case_string)//'_one_moment_cloud'
+    if (.not. hail) case_string = trim(case_string)//'_no_hail_aware'
+    if (hail .and. .not. hyper) case_string = trim(case_string)//'_no_hyperaware'
 
     ! read input file
     open(newunit=io1, file='../test/data/mpas_59lev_test.txt', status='old')
@@ -667,21 +706,32 @@ module tests
     dz(1,:,1) = dz_in
     w(1,:,1) = w_in
     qc(1,:,1) = qc_in
-    nc(1,:,1) = nc_in
     qr(1,:,1) = qr_in
     nr(1,:,1) = nr_in
     qi(1,:,1) = qi_in
     ni(1,:,1) = ni_in
     qs(1,:,1) = qs_in
     qg(1,:,1) = qg_in
-    ng(1,:,1) = ng_in
-    qb(1,:,1) = volg_in * 1000. ! convert meters^3 -> liters
-    nwfa(1,:,1) = nwfa_in
-    nifa(1,:,1) = nifa_in
+    if (.not. one_moment) then
+      allocate(nc(its:ite, kts:kte, jts:jte))
+      nc(1,:,1) = nc_in
+    endif
+    if (hail) then
+      allocate(ng(its:ite, kts:kte, jts:jte), qb(its:ite, kts:kte, jts:jte))
+      ng(1,:,1) = ng_in
+      qb(1,:,1) = volg_in * 1000. ! convert meters^3 -> liters
+    endif
+    if (aerosols) then
+      allocate(nwfa(its:ite, kts:kte, jts:jte), nifa(its:ite, kts:kte, jts:jte))
+      nwfa(1,:,1) = nwfa_in
+      nifa(1,:,1) = nifa_in
+    endif
 
     ! set configs
     tempo_cfgs%turn_off_micro_flag = no_micro
     tempo_cfgs%semi_sedi_flag = semi_sedi
+    tempo_cfgs%hailaware_flag = hail
+    tempo_cfgs%hailhyperaware_flag = hyper
 
     total_timesteps = int(integration_time/dt)
     precip_sum = 0._dp
@@ -713,23 +763,13 @@ module tests
       if (itimestep == 1) water_start = water_before
       forcing_sum = forcing_sum + dot_product(real(layer_mass, kind=dp), real(forcing_step, kind=dp))
 
-      if (aerosols) then
-        call  tempo_run(tempo_cfgs=tempo_cfgs, itimestep=itimestep, dt=dt, &
-                        ids=ids, ide=ide, ims=ims, ime=ime, its=its, ite=ite, &
-                        jds=jds, jde=jde, jms=jms, jme=jme, jts=jts, jte=jte, &
-                        kds=kds, kde=kde, kms=kms, kme=kme, kts=kts, kte=kte, &
-                        t=t, p=p, w=w, dz=dz, qv=qv, th=th, pii=pii, &
-                        qc=qc, nc=nc, qr=qr, qi=qi, qs=qs, qg=qg, ni=ni, nr=nr, ng=ng, qb=qb, &
-                        nwfa=nwfa, nifa=nifa, tempo_diags=tempo_driver_diags)
-      else
-        call  tempo_run(tempo_cfgs=tempo_cfgs, itimestep=itimestep, dt=dt, &
-                        ids=ids, ide=ide, ims=ims, ime=ime, its=its, ite=ite, &
-                        jds=jds, jde=jde, jms=jms, jme=jme, jts=jts, jte=jte, &
-                        kds=kds, kde=kde, kms=kms, kme=kme, kts=kts, kte=kte, &
-                        t=t, p=p, w=w, dz=dz, qv=qv, th=th, pii=pii, &
-                        qc=qc, nc=nc, qr=qr, qi=qi, qs=qs, qg=qg, ni=ni, nr=nr, ng=ng, qb=qb, &
-                        tempo_diags=tempo_driver_diags)
-      endif
+      call  tempo_run(tempo_cfgs=tempo_cfgs, itimestep=itimestep, dt=dt, &
+                      ids=ids, ide=ide, ims=ims, ime=ime, its=its, ite=ite, &
+                      jds=jds, jde=jde, jms=jms, jme=jme, jts=jts, jte=jte, &
+                      kds=kds, kde=kde, kms=kms, kme=kme, kts=kts, kte=kte, &
+                      t=t, p=p, w=w, dz=dz, qv=qv, th=th, pii=pii, &
+                      qc=qc, nc=nc, qr=qr, qi=qi, qs=qs, qg=qg, ni=ni, nr=nr, ng=ng, qb=qb, &
+                      nwfa=nwfa, nifa=nifa, tempo_diags=tempo_driver_diags)
 
       water_after = column_water(layer_mass, qv(1,:,1), qc(1,:,1), qr(1,:,1), &
         qi(1,:,1), qs(1,:,1), qg(1,:,1))
@@ -762,9 +802,10 @@ module tests
     if (semi_sedi .and. epsilon(1._wp) > epsilon(1._dp)) &
       tolerance_eff = max(tolerance_eff, semi_sedi_sp_tolerance)
 
-    write(*,'(A,I5,A,L1,A,L1,A,L1,A,L1,A,ES11.4,A,ES11.4,A,ES11.4,A,ES11.4,A,ES10.2,A,ES10.2,A,ES10.2)') &
+    write(*,'(A,I5,A,L1,A,L1,A,L1,A,L1,A,L1,A,L1,A,L1,A,ES11.4,A,ES11.4,A,ES11.4,A,ES11.4,A,ES10.2,A,ES10.2,A,ES10.2)') &
       'test_water_conservation() --- dt = ', int(dt), ' semi_sedi = ', semi_sedi, &
       ' micro_off = ', no_micro, ' aerosol_aware = ', aerosols, ' forced = ', add_forcing, &
+      ' one_moment_cloud = ', one_moment, ' hail_aware = ', hail, ' hyperaware = ', hyper, &
       ' F = ', forcing_sum, ' P = ', precip_sum, ' qc+qi end = ', cloud_end, &
       ' kg m-2  R = ', residual_sum, ' kg m-2  R/P = ', ratio, '  max |R|/W per step = ', max_rel_step, &
       '  tolerance = ', tolerance_eff
