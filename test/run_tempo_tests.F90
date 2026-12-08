@@ -10,7 +10,9 @@ program run_tempo_tests
   real, dimension(7) :: sedi_tests = &
     [1., 10., 20., 60., 120., 300., 600.]
   ! maximum |water created or destroyed| / precipitation over the column test;
-  ! with sedimentation at the entry density |R/P| is round-off (below 1e-8)
+  ! with sedimentation at the entry density |R/P| is round-off (below 1e-8 in double
+  ! precision); test_water_conservation raises this to the round-off floor of the
+  ! working precision, which matters only in single precision
   real, parameter :: water_tolerance = 1.e-6
   integer :: t
 
