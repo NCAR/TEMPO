@@ -14,12 +14,12 @@ program run_tempo_tests
   ! precision); test_water_conservation raises this to the round-off floor of the
   ! working precision, which matters only in single precision
   real, parameter :: water_tolerance = 1.e-6
-  ! PROPOSED (for review): graupel and snow precipitation at each time step within
+  ! graupel and snow precipitation at each time step within
   ! precip_dt_tolerance of the dt = 1 s Eulerian value, and semi-Lagrangian within
   ! precip_semi_tolerance of Eulerian at the same time step
   real, parameter :: precip_dt_tolerance = 0.10
   real, parameter :: precip_semi_tolerance = 0.10
-  ! PROPOSED (for review): at least snow_fraction_min of the column snow reaches the ground
+  ! at least snow_fraction_min of the column snow reaches the ground
   real, parameter :: snow_fraction_min = 0.3
   real, dimension(size(sedi_tests)) :: graupel_euler, graupel_semi, snow_euler, snow_fraction
   character(len=80) :: label
