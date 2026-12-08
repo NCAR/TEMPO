@@ -18,7 +18,7 @@ module test_tempo_init_suite
     type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
     testsuite = [ &
-      new_unittest("checking thatdim_nrhg=9 when hail-aware = true", &
+      new_unittest("checking that dim_nrhg=9 when hail-aware = true", &
         InitializeGraupelVars_dimNrhg9_when_HailAwareTrue), &
       new_unittest("checking that dim_nrhg=1 with hail-aware = false", &
         InitializeGraupelVars_dimNrhg1_when_HailAwareFalse), &
