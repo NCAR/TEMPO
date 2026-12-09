@@ -120,7 +120,8 @@ module test_tempo_main_suite
     !! test get_rain_table_index
     type(error_type), allocatable, intent(out) :: error
     integer :: idx_r, idx_r1
-    real(wp) :: mass, ilam
+    real(wp) :: mass
+    real(dp) :: ilam !! inverse slope, double precision as in the table index routines
     call setup_tables()
     mass = 1.2345e-4_wp
     ilam = 3.4567e8_wp
@@ -136,7 +137,8 @@ module test_tempo_main_suite
     !! test get_rain_table_index
     type(error_type), allocatable, intent(out) :: error
     integer :: idx_r, idx_r1
-    real(wp) :: mass, ilam, lam, mvd, lam_exp_lower, lam_exp_upper, &
+    real(dp) :: ilam !! inverse slope, double precision as in the table index routines
+    real(wp) :: mass, lam, mvd, lam_exp_lower, lam_exp_upper, &
       lam_lower, lam_upper, mvd_lower, mvd_upper
     call setup_tables()
     mass = 1.2345e-3_wp
@@ -161,7 +163,8 @@ module test_tempo_main_suite
     !! test get_graupel_table_index
     type(error_type), allocatable, intent(out) :: error
     integer :: idx_g, idx_g1
-    real(wp) :: mass, ilam
+    real(wp) :: mass
+    real(dp) :: ilam !! inverse slope, double precision as in the table index routines
     integer :: idx
     call setup_tables()
     mass = 1.2345e-4_wp
@@ -180,7 +183,8 @@ module test_tempo_main_suite
     type(error_type), allocatable, intent(out) :: error
     integer :: idx_g, idx_g1
     integer :: idx
-    real(wp) :: mass, ilam, lam, mvd, lam_exp_lower, lam_exp_upper, &
+    real(dp) :: ilam !! inverse slope, double precision as in the table index routines
+    real(wp) :: mass, lam, mvd, lam_exp_lower, lam_exp_upper, &
       lam_lower, lam_upper, mvd_lower, mvd_upper
     call setup_tables()
     mass = 1.2345e-3_wp

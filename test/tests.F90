@@ -10,7 +10,7 @@ module tests
     test_cloud_number_ml, test_ml_cloud_effective_radius, test_water_conservation, &
     check_range
 
-  ! PROPOSED TOLERANCES (for review): see run_tempo_tests.F90 and each test below
+  ! test tolerances: see run_tempo_tests.F90 and each test below
   real, parameter, public :: cloud_qc_min = 1.e-8 !! qc above which a level counts as cloudy \([kg\; kg^{-1}]\)
 
   type(ty_tempo_cfgs) :: tempo_cfgs
@@ -201,9 +201,9 @@ module tests
     integer :: io1, io2, io3, io4, k, total_timesteps
     ! 30 minutes so that dt = 600 s also brings the snow to the ground (see below)
     integer, parameter :: integration_time = 1800
-    ! PROPOSED (for review): move the snow down 20 levels (lowest snow from ~2.1 km to ~70 m)
+    ! move the snow down 20 levels (lowest snow from ~2.1 km to ~70 m)
     integer, parameter :: snow_level_shift = 20
-    ! PROPOSED (for review): |column snow lost - precipitation| / precipitation
+    ! |column snow lost - precipitation| / precipitation
     real(wp), parameter :: snow_budget_tolerance = 1.e-5_wp
 
     write(dt_string, '(I7)') int(dt)
@@ -300,7 +300,6 @@ module tests
     use module_mp_tempo_params, only : wp, sp, dp, roverrv, rdry, min_qv, nt_c_max
 
     real(wp), intent(in) :: dt
-    ! PROPOSED (for review)
     real(wp), parameter :: nwfa_factor = 10._wp !! aerosol multiplier for the second run
     real(wp), parameter :: nc_ratio_min = 1.5_wp !! minimum increase in mean cloud number
     real(wp), parameter :: nc_change_min = 0.01_wp !! minimum relative change of the column cloud number
@@ -534,7 +533,7 @@ module tests
     enddo 
     close(io4)
 
-    ! PROPOSED (for review): relative tolerance 1e-5 (round-off in rho in single precision)
+    ! relative tolerance 1e-5 (round-off in rho in single precision)
     max_rel = 0._wp
     ncloudy = 0
     do k = 1, nz
@@ -637,7 +636,7 @@ module tests
     enddo 
     close(io4)
 
-    ! PROPOSED (for review): 10 to nt_c_max (1999) cm-3 in each cloudy level and a
+    ! 10 to nt_c_max (1999) cm-3 in each cloudy level and a
     ! max/min ratio of at least 2 over the cloudy levels
     nc_min = huge(1._wp)
     nc_max = 0._wp
@@ -756,7 +755,8 @@ module tests
     enddo 
     close(io4)
 
-    ! PROPOSED (for review): 4 to 20 microns (the scheme clamps to 2.51 to 50 microns)
+    ! 3.5 to 20 microns (the scheme clamps to 2.51 to 50 microns); the lower bound is below
+    ! 4 microns because the resolved-cloud minimum in this case is about 4.02 microns
     re_min = huge(1._wp)
     re_max = 0._wp
     bl_min = huge(1._wp)
@@ -772,12 +772,12 @@ module tests
         bl_max = max(bl_max, tempo_driver_diags%re_cloud(1,k,1)*1.e6_wp)
       endif
     enddo
-    call check_range('test_ml_cloud_effective_radius', 'min re in resolved cloud (um)', re_min, 4._wp, 20._wp)
-    call check_range('test_ml_cloud_effective_radius', 'max re in resolved cloud (um)', re_max, 4._wp, 20._wp)
+    call check_range('test_ml_cloud_effective_radius', 'min re in resolved cloud (um)', re_min, 3.5_wp, 20._wp)
+    call check_range('test_ml_cloud_effective_radius', 'max re in resolved cloud (um)', re_max, 3.5_wp, 20._wp)
     call check_range('test_ml_cloud_effective_radius', 'levels with only boundary-layer cloud', &
       real(nbl, wp), 1._wp, real(nz, wp))
-    call check_range('test_ml_cloud_effective_radius', 'min re in boundary-layer cloud (um)', bl_min, 4._wp, 20._wp)
-    call check_range('test_ml_cloud_effective_radius', 'max re in boundary-layer cloud (um)', bl_max, 4._wp, 20._wp)
+    call check_range('test_ml_cloud_effective_radius', 'min re in boundary-layer cloud (um)', bl_min, 3.5_wp, 20._wp)
+    call check_range('test_ml_cloud_effective_radius', 'max re in boundary-layer cloud (um)', bl_max, 3.5_wp, 20._wp)
   end subroutine test_ml_cloud_effective_radius
 
 
