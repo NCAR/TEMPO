@@ -3,7 +3,7 @@ module module_mp_tempo_driver
   !! also allocates and fills diagnostic arrays
   use module_mp_tempo_cfgs, only : ty_tempo_cfgs, ty_tempo_table_cfgs
   use module_mp_tempo_params, only : wp, sp, dp
-  use module_mp_tempo_main, only : tempo_main, ty_tempo_main_diags
+  use module_mp_tempo_main, only : tempo_main, ty_tempo_main_diags, tempo_diagnose_refl_1d
   use module_mp_tempo_utils, only : compute_efrw, compute_efsw, compute_drop_evap, qi_aut_qs
   use module_mp_tempo_ml, only : ty_tempo_ml_data, nc_ml_nodes, nc_ml_input, nc_ml_output, &
     nc_ml_trans_mean, nc_ml_trans_var, nc_ml_w00, nc_ml_w01, nc_ml_b00, nc_ml_b01, save_or_read_ml_data
@@ -11,12 +11,13 @@ module module_mp_tempo_driver
   implicit none
   private
 
-  public :: tempo_init, tempo_run, ty_tempo_driver_diags, tempo_aerosol_surface_emissions
+  public :: tempo_init, tempo_run, ty_tempo_driver_diags, tempo_aerosol_surface_emissions, tempo_diagnose_refl
   
   type(ty_tempo_table_cfgs) :: tempo_table_cfgs
 
   type :: ty_tempo_driver_diags
     real(wp), dimension(:,:), allocatable :: rain_precip
+    real(wp), dimension(:,:), allocatable :: cloud_precip
     real(wp), dimension(:,:), allocatable :: ice_liquid_equiv_precip
     real(wp), dimension(:,:), allocatable :: snow_liquid_equiv_precip
     real(wp), dimension(:,:), allocatable :: graupel_liquid_equiv_precip
@@ -41,7 +42,7 @@ module module_mp_tempo_driver
 !!
   subroutine tempo_init(aerosolaware_flag, hailaware_flag, hailhyperaware_flag, semi_sedi_flag, cloud_condensation_flag, &
     diagnostic_aerosols_flag, refl10cm_from_melting_flag, ml_for_bl_nc_flag, ml_for_nc_flag, force_init_flag, &
-    tempo_cfgs)
+    tempo_cfgs, errflg, errmsg)
     !! initialize tempo microphysics
     use module_mp_tempo_params, only : get_version, tempo_version, t_efrw, &
       initialize_graupel_vars, initialize_parameters, initialize_bins_for_tables, &
@@ -54,10 +55,17 @@ module module_mp_tempo_driver
       ml_for_bl_nc_flag, ml_for_nc_flag, force_init_flag, semi_sedi_flag, cloud_condensation_flag, &
       diagnostic_aerosols_flag
     type(ty_tempo_cfgs), intent(inout) :: tempo_cfgs
+    integer, intent(out), optional :: errflg
+    character(len=*), intent(out), optional :: errmsg
 
     character(len=100) :: table_filename
     integer :: table_size
+    integer :: table_status_local
     logical :: initialize_mp_vars, force_init
+
+    table_status_local = 0
+    if (present(errflg)) errflg = 0
+    if (present(errmsg)) errmsg = ''
 
     ! get tempo version from readme file
     call get_version(tempo_version, tempo_cfgs%verbose)
@@ -133,13 +141,21 @@ module module_mp_tempo_driver
       ! CCN activation table
       table_filename = tempo_table_cfgs%ccn_table_name
       call initialize_arrays_ccn(table_size)
-      call read_table_ccn(trim(table_filename), table_size, tempo_cfgs)
+      call read_table_ccn(trim(table_filename), table_size, tempo_cfgs, status=table_status_local, errmsg=errmsg)
+      if (table_status_local /= 0) then
+        if (present(errflg)) errflg = table_status_local
+        return
+      endif
       if (tempo_cfgs%verbose) write(*,'(A)') 'tempo_init() --- initialized data for ccn lookup table'
 
       ! freeze water collection lookup table
       table_filename = tempo_table_cfgs%freezewater_table_name
       call initialize_arrays_freezewater(table_size)
-      call read_table_freezewater(trim(table_filename), table_size, tempo_cfgs)
+      call read_table_freezewater(trim(table_filename), table_size, tempo_cfgs, status=table_status_local, errmsg=errmsg)
+      if (table_status_local /= 0) then
+        if (present(errflg)) errflg = table_status_local
+        return
+      endif
       if (tempo_cfgs%verbose) then
         write(*,'(A)') 'tempo_init() --- initialized data for frozen cloud water and rain lookup table'
       endif 
@@ -147,7 +163,11 @@ module module_mp_tempo_driver
       ! rain-snow collection lookup table
       table_filename = tempo_table_cfgs%qrqs_table_name
       call initialize_arrays_qr_acr_qs(table_size)
-      call read_table_qr_acr_qs(trim(table_filename), table_size, tempo_cfgs)
+      call read_table_qr_acr_qs(trim(table_filename), table_size, tempo_cfgs, status=table_status_local, errmsg=errmsg)
+      if (table_status_local /= 0) then
+        if (present(errflg)) errflg = table_status_local
+        return
+      endif
       if (tempo_cfgs%verbose) then
         write(*,'(A)') 'tempo_init() --- initialized data for rain-snow collection lookup table'
       endif 
@@ -155,7 +175,11 @@ module module_mp_tempo_driver
       ! rain-graupel collection lookup table
       table_filename = tempo_table_cfgs%qrqg_table_name
       call initialize_arrays_qr_acr_qg(table_size)
-      call read_table_qr_acr_qg(trim(table_filename), table_size, tempo_cfgs)
+      call read_table_qr_acr_qg(trim(table_filename), table_size, tempo_cfgs, status=table_status_local, errmsg=errmsg)
+      if (table_status_local /= 0) then
+        if (present(errflg)) errflg = table_status_local
+        return
+      endif
       if (tempo_cfgs%verbose) then
         write(*,'(A)') 'tempo_init() --- initialized data for rain-graupel collection lookup table'
       endif 
@@ -377,6 +401,7 @@ module module_mp_tempo_driver
     ! precipitation
     if (.not. allocated(tempo_diags%rain_precip)) then
       allocate(tempo_diags%rain_precip(its:ite, jts:jte), source=0._wp)
+      allocate(tempo_diags%cloud_precip(its:ite, jts:jte), source=0._wp)
       allocate(tempo_diags%ice_liquid_equiv_precip(its:ite, jts:jte), source=0._wp)
       allocate(tempo_diags%snow_liquid_equiv_precip(its:ite, jts:jte), source=0._wp)
       allocate(tempo_diags%graupel_liquid_equiv_precip(its:ite, jts:jte), source=0._wp)
@@ -384,6 +409,7 @@ module module_mp_tempo_driver
       allocate(tempo_diags%frz_rain_precip(its:ite, jts:jte), source=0._wp)
     else
       tempo_diags%rain_precip = 0._wp
+      tempo_diags%cloud_precip = 0._wp
       tempo_diags%ice_liquid_equiv_precip = 0._wp
       tempo_diags%snow_liquid_equiv_precip = 0._wp
       tempo_diags%graupel_liquid_equiv_precip = 0._wp
@@ -456,6 +482,7 @@ module module_mp_tempo_driver
           
         ! precipitation
         tempo_diags%rain_precip(i,j) = tempo_main_diags%rain_precip
+        tempo_diags%cloud_precip(i,j) = tempo_main_diags%cloud_precip
         tempo_diags%ice_liquid_equiv_precip(i,j) = tempo_main_diags%ice_liquid_equiv_precip
         tempo_diags%snow_liquid_equiv_precip(i,j) = tempo_main_diags%snow_liquid_equiv_precip
         tempo_diags%graupel_liquid_equiv_precip(i,j) = tempo_main_diags%graupel_liquid_equiv_precip
@@ -550,7 +577,7 @@ module module_mp_tempo_driver
   end subroutine tempo_aerosol_surface_emissions
 
 
-  subroutine read_table_freezewater(filename, table_size, tempo_cfgs)
+  subroutine read_table_freezewater(filename, table_size, tempo_cfgs, status, errmsg)
     !! read lookup table for frozen cloud and rain water
     use module_mp_tempo_params, only : tpi_qrfz, tni_qrfz, &
       tpg_qrfz, tnr_qrfz, tpi_qcfz, tni_qcfz
@@ -558,8 +585,12 @@ module module_mp_tempo_driver
     type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
     character(len=*), intent(in) :: filename
     integer, intent(in) :: table_size
-    
+    integer, intent(out), optional :: status
+    character(len=*), intent(out), optional :: errmsg
     integer :: mp_unit, istat
+
+    if (present(status)) status = 0
+    if (present(errmsg)) errmsg = ''
 
     mp_unit = 11
     if (tempo_cfgs%check_tables) call check_before_table_read(filename, table_size)
@@ -569,17 +600,25 @@ module module_mp_tempo_driver
       , convert='big_endian' &
 #endif
     )
+    if (istat /= 0) then
+      if (present(status)) status = istat
+      if (present(errmsg)) write(errmsg,'(3A,I0,A)') &
+        'tempo_init() --- failed to open TEMPO lookup table "', trim(filename), '" (iostat = ', istat, ')'
+      return
+    endif
+
     read(mp_unit) tpi_qrfz
     read(mp_unit) tni_qrfz
     read(mp_unit) tpg_qrfz
     read(mp_unit) tnr_qrfz
     read(mp_unit) tpi_qcfz
     read(mp_unit) tni_qcfz
+
     close(unit=mp_unit)
   end subroutine read_table_freezewater
 
 
-  subroutine read_table_qr_acr_qs(filename, table_size, tempo_cfgs)
+  subroutine read_table_qr_acr_qs(filename, table_size, tempo_cfgs, status, errmsg)
     !! read lookup table for rain-snow collection
     use module_mp_tempo_params, only : tcs_racs1, tmr_racs1, &
       tcs_racs2, tmr_racs2, tcr_sacr1, tms_sacr1, tcr_sacr2, &
@@ -588,8 +627,12 @@ module module_mp_tempo_driver
     type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
     character(len=*), intent(in) :: filename
     integer, intent(in) :: table_size
-    
+    integer, intent(out), optional :: status
+    character(len=*), intent(out), optional :: errmsg
     integer :: mp_unit, istat
+
+    if (present(status)) status = 0
+    if (present(errmsg)) errmsg = ''
 
     mp_unit = 11
     if (tempo_cfgs%check_tables) call check_before_table_read(filename, table_size)
@@ -599,6 +642,13 @@ module module_mp_tempo_driver
       , convert='big_endian' &
 #endif
     )
+    if (istat /= 0) then
+      if (present(status)) status = istat
+      if (present(errmsg)) write(errmsg,'(3A,I0,A)') &
+        'tempo_init() --- failed to open TEMPO lookup table "', trim(filename), '" (iostat = ', istat, ')'
+      return
+    endif
+
     read(mp_unit) tcs_racs1
     read(mp_unit) tmr_racs1
     read(mp_unit) tcs_racs2
@@ -615,7 +665,7 @@ module module_mp_tempo_driver
   end subroutine read_table_qr_acr_qs
 
 
-  subroutine read_table_qr_acr_qg(filename, table_size, tempo_cfgs)
+  subroutine read_table_qr_acr_qg(filename, table_size, tempo_cfgs, status, errmsg)
     !! read lookup table for rain-graupel collection
     use module_mp_tempo_params, only : tcg_racg, tmr_racg, &
       tcr_gacr, tnr_racg, tnr_gacr
@@ -623,8 +673,12 @@ module module_mp_tempo_driver
     type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
     character(len=*), intent(in) :: filename
     integer, intent(in) :: table_size
-    
+    integer, intent(out), optional :: status
+    character(len=*), intent(out), optional :: errmsg
     integer :: mp_unit, istat
+
+    if (present(status)) status = 0
+    if (present(errmsg)) errmsg = ''
 
     mp_unit = 11
     if (tempo_cfgs%check_tables) call check_before_table_read(filename, table_size)
@@ -634,6 +688,13 @@ module module_mp_tempo_driver
       , convert='big_endian' &
 #endif
     )
+    if (istat /= 0) then
+      if (present(status)) status = istat
+      if (present(errmsg)) write(errmsg,'(3A,I0,A)') &
+        'tempo_init() --- failed to open TEMPO lookup table "', trim(filename), '" (iostat = ', istat, ')'
+      return
+    endif
+
     read(mp_unit) tcg_racg
     read(mp_unit) tmr_racg
     read(mp_unit) tcr_gacr
@@ -643,7 +704,7 @@ module module_mp_tempo_driver
   end subroutine read_table_qr_acr_qg
 
 
-  subroutine read_table_ccn(filename, table_size, tempo_cfgs)
+  subroutine read_table_ccn(filename, table_size, tempo_cfgs, status, errmsg)
     !! read static file containing CCN activation of aerosols;
     !! the data were created from a parcel model by Feingold and Heymsfield (1992)
     !! https://doi.org/10.1175/1520-0469(1992)049<2325:POCGOD>2.0.CO;2
@@ -653,10 +714,14 @@ module module_mp_tempo_driver
     type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
     character(len=*), intent(in) :: filename
     integer, intent(in) :: table_size
-    
+    integer, intent(out), optional :: status
+    character(len=*), intent(out), optional :: errmsg
     integer :: mp_unit, istat
 
-    if (tempo_cfgs%check_tables) call check_before_table_read(filename=filename, table_size=table_size)
+    if (present(status)) status = 0
+    if (present(errmsg)) errmsg = ''
+
+    if (tempo_cfgs%check_tables) call check_before_table_read(filename, table_size)
 
     mp_unit = 11
     open(unit=mp_unit, file=filename, form='unformatted', status='old', &
@@ -665,6 +730,13 @@ module module_mp_tempo_driver
       , convert='big_endian' &
 #endif
     )
+    if (istat /= 0) then
+      if (present(status)) status = istat
+      if (present(errmsg)) write(errmsg,'(3A,I0,A)') &
+        'tempo_init() --- failed to open TEMPO lookup table "', trim(filename), '" (iostat = ', istat, ')'              
+      return
+    endif
+
     read(mp_unit) tnccn_act
     close(unit=mp_unit)
   end subroutine read_table_ccn
@@ -749,5 +821,80 @@ module module_mp_tempo_driver
     ! save neural network
     call save_or_read_ml_data(ml_data_in=tempo_ml_data)
   end subroutine init_ml_data
+
+
+  subroutine tempo_diagnose_refl(tempo_cfgs, p, qv, qc, qr, nr, qs, qg, refl, &
+      t, th, pii, ng, qb, is_first_step, &
+      ims, ime, jms, jme, kms, kme, &
+      its, ite, jts, jte, kts, kte, errflg, errmsg)
+    !! 10-cm reflectivity \([dBZ]\) diagnosed from the current hydrometeor state.
+    !! Hydrometeor fields are not modified. Array conventions follow tempo_run:
+    !! arrays are dimensioned with memory bounds and only the tile is computed;
+    !! refl outside the tile is left unchanged.
+    type(ty_tempo_cfgs), intent(in) :: tempo_cfgs
+    integer, intent(in) :: ims, ime, jms, jme, kms, kme !! memory locations
+    integer, intent(in) :: its, ite, jts, jte, kts, kte !! tile locations
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in) :: p !! pressure \([Pa]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in) :: qv, qc, qr, nr, qs, qg
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(inout) :: refl !! 10-cm reflectivity \([dBZ]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: t !! temperature \([K]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: th !! theta \([K]\)
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: pii !! exner function
+    real(wp), dimension(ims:ime, kms:kme, jms:jme), intent(in), optional :: ng, qb !! hail-aware graupel number and volume
+    logical, intent(in), optional :: is_first_step !! apply first-step graupel number/volume initialization as tempo_main
+    integer, intent(out), optional :: errflg
+    character(len=*), intent(out), optional :: errmsg
+
+    real(wp), dimension(kts:kte) :: t1d, p1d, qv1d, qc1d, qr1d, nr1d, qs1d, qg1d, ng1d, qb1d, dbz
+    integer :: i, j, k
+    logical :: hail_aware, use_temperature
+
+    if (present(errflg)) errflg = 0
+    if (present(errmsg)) errmsg = ''
+
+    if (present(t)) then
+      use_temperature = .true.
+    elseif (present(th) .and. present(pii)) then
+      use_temperature = .false.
+    else
+      if (present(errflg)) errflg = 1
+      if (present(errmsg)) errmsg = 'tempo_diagnose_refl() --- requires either t, or th and pii'
+      return
+    endif
+    hail_aware = present(ng) .and. present(qb)
+
+    do j = jts, jte
+      do i = its, ite
+        do k = kts, kte
+          if (use_temperature) then
+            t1d(k) = t(i,k,j)
+          else
+            t1d(k) = th(i,k,j) * pii(i,k,j)
+          endif
+          p1d(k) = p(i,k,j)
+          qv1d(k) = qv(i,k,j)
+          qc1d(k) = qc(i,k,j)
+          qr1d(k) = qr(i,k,j)
+          nr1d(k) = nr(i,k,j)
+          qs1d(k) = qs(i,k,j)
+          qg1d(k) = qg(i,k,j)
+          if (hail_aware) then
+            ng1d(k) = ng(i,k,j)
+            qb1d(k) = qb(i,k,j)
+          endif
+        enddo
+        if (hail_aware) then
+          call tempo_diagnose_refl_1d(tempo_cfgs, qv1d, qc1d, qr1d, qs1d, qg1d, nr1d, t1d, p1d, dbz, &
+            ng_in=ng1d, qb_in=qb1d, is_first_step=is_first_step)
+        else
+          call tempo_diagnose_refl_1d(tempo_cfgs, qv1d, qc1d, qr1d, qs1d, qg1d, nr1d, t1d, p1d, dbz, &
+            is_first_step=is_first_step)
+        endif
+        do k = kts, kte
+          refl(i,k,j) = dbz(k)
+        enddo
+      enddo
+    enddo
+  end subroutine tempo_diagnose_refl
 
 end module module_mp_tempo_driver

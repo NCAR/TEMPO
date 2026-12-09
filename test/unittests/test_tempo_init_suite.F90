@@ -18,7 +18,7 @@ module test_tempo_init_suite
     type(unittest_type), allocatable, intent(out) :: testsuite(:)
 
     testsuite = [ &
-      new_unittest("checking thatdim_nrhg=9 when hail-aware = true", &
+      new_unittest("checking that dim_nrhg=9 when hail-aware = true", &
         InitializeGraupelVars_dimNrhg9_when_HailAwareTrue), &
       new_unittest("checking that dim_nrhg=1 with hail-aware = false", &
         InitializeGraupelVars_dimNrhg1_when_HailAwareFalse), &
@@ -65,7 +65,9 @@ module test_tempo_init_suite
     type(error_type), allocatable, intent(out) :: error
 
     call initialize_bins_for_tables()
-    call check(error, dc(nbc), 100.e-6_wp)
+    ! relative tolerance: dc(1) is set from d0c, which is single precision in a
+    ! single-precision build, so the last bin can differ from 100 microns by round-off
+    call check(error, dc(nbc), 100.e-6_dp, thr=1.e-6_dp, rel=.true.)
     if (allocated(error)) return
   end subroutine InitializeBinsForTables_lastDcBin100microns
 
