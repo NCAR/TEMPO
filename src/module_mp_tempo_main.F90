@@ -1566,11 +1566,15 @@ module module_mp_tempo_main
     real(wp), dimension(:), intent(in) :: rho, temp, qvsi, qv, rc, ri, rr, rs, rg, rh
     integer, dimension(:), intent(in) :: idx !! graupel density index
     real(wp) :: sump, rate_max, ratio
-    real(dp) :: rate_before
+    real(dp) :: rate_before, prg_rcs_in, png_rcs_in
     integer :: k, nz
 
     nz = size(qv)
     do k = 1, nz
+      ! rain-snow collection to graupel before any adjustment (graupel number follows the mass)
+      prg_rcs_in = tend%prg_rcs(k)
+      png_rcs_in = tend%png_rcs(k)
+
       ! losses to vapor include, deposition nucleation; ice, snow, and graupel
       ! depositional growth; Koop nucleation
       sump = tend%pri_inu(k) + tend%pri_ide(k) + tend%prs_ide(k) + &
@@ -1759,6 +1763,14 @@ module module_mp_tempo_main
       else
         tend%prg_rcs(k) = -(tend%prr_rcs(k) + tend%prs_rcs(k))
         tend%pbg_rcs(k) = meters3_to_liters * tend%prg_rcs(k) / rho_g(nrhg)
+        ! graupel number follows graupel mass: when the adjustments above reduce the graupel
+        ! mass (to zero when all the collected rain goes to snow), the number is reduced by the
+        ! same ratio, so no graupel number is added without graupel mass
+        if (prg_rcs_in > 0._dp) then
+          tend%png_rcs(k) = png_rcs_in * max(0._dp, min(1._dp, tend%prg_rcs(k) / prg_rcs_in))
+        else
+          tend%png_rcs(k) = 0._dp
+        endif
       endif
 
       ! update to rain-hail (pnr_rch was scaled with prr_rch in the rain block)
